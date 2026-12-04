@@ -130,17 +130,48 @@ function getStem(word) {
 /**
  * Query val.town proxy with a length parameter to fetch a batch of QRNG numbers at once
  */
-async function fetchBatchModNumbers(count = 10) {
+/**
+ * Converts a hex string (e.g., "eae187...") into an array of numbers.
+ * Defaults to 1 byte (2 hex chars = 0..255) per number, or use chunkBytes = 2 (0..65535)
+ * / chunkBytes = 4 (0..4294967295) for wider integer ranges.
+ */
+function parseQrnHex(qrnHex, chunkBytes = 1) {
+  if (typeof qrnHex !== 'string' || qrnHex.length === 0) return [];
+
+  const charsPerChunk = chunkBytes * 2;
+  const values = [];
+
+  for (let i = 0; i + charsPerChunk <= qrnHex.length; i += charsPerChunk) {
+    const slice = qrnHex.slice(i, i + charsPerChunk);
+    const num = parseInt(slice, 16);
+    if (!Number.isNaN(num)) {
+      values.push(num);
+    }
+  }
+
+  return values;
+}
+
+async function fetchBatchModNumbers(count = 10, chunkBytes = 1) {
   try {
-    const response = await fetch(`https://qrngproxy.vercel.app/api/proxy?length=${count}`);
+    // Request enough bytes to cover `count` numbers (or pass `count` directly if your proxy maps ?length= to bytes)
+    const response = await fetch(
+      `https://selapian--2f58e6388fb311f1b0781607ee4eb77e.web.val.run/?length=${count * chunkBytes}`
+    );
     const data = await response.json();
-    
+
+    if (typeof data.qrn === 'string') {
+      const parsed = parseQrnHex(data.qrn, chunkBytes);
+      if (parsed.length > 0) return parsed;
+    }
+
+    // Backwards compatibility if another endpoint returns numbers directly
     if (Array.isArray(data.numbers)) {
       return data.numbers;
     } else if (typeof data.number === 'number') {
       return [data.number];
     }
-    
+
     return Array.from({ length: count }, () => Math.floor(Math.random() * 10000));
   } catch (err) {
     console.warn('Batch endpoint fetch failed, defaulting to random numbers:', err);
