@@ -10,6 +10,59 @@ const STOP_WORDS = new Set([
   'until', 'up', 'upon', 'with', 'without'
 ]);
 
+function scoreParagraphPieOneToTen(rawText, threshold = 0.8) {
+  if (!rawText || typeof PIE_DICTIONARY === 'undefined') {
+    return { score: 0.0, coverage10: 0.0, strength10: 0.0, matched: 0, total: 0 };
+  }
+
+  const keys = Object.keys(PIE_DICTIONARY);
+  const words = (rawText.match(/[a-zA-Z0-9']+/g) || [])
+    .map((w) => w.toLowerCase())
+    .filter((w) => !STOP_WORDS.has(w) && /[a-zA-Z]/.test(w));
+
+  if (words.length === 0) {
+    return { score: 0.0, coverage10: 0.0, strength10: 0.0, matched: 0, total: 0 };
+  }
+
+  let matched = 0;
+  let scoreSum = 0;
+
+  for (const word of words) {
+    const stem = getStem(word);
+    let best = 0;
+
+    for (const key of keys) {
+      let sim = jaroWinkler(word, key);
+      if (sim < threshold && word.length > 4) {
+        sim = Math.max(sim, jaroWinkler(stem, key));
+      }
+      if (sim > best) best = sim;
+    }
+
+    if (best >= threshold) {
+      matched++;
+      scoreSum += best;
+    }
+  }
+
+  if (matched === 0) {
+    return { score: 0.0, coverage10: 0.0, strength10: 0.0, matched: 0, total: words.length };
+  }
+
+  const coverage10 = (matched / words.length) * 10;
+  const strength10 = (scoreSum / matched) * 10;
+  const rawComposite = coverage10 * 0.7 + strength10 * 0.3;
+  const clampedScore = Math.min(10, Math.max(1, rawComposite));
+
+  return {
+    score: Number(clampedScore.toFixed(1)),
+    coverage10: Number(coverage10.toFixed(1)),
+    strength10: Number(strength10.toFixed(1)),
+    matched,
+    total: words.length
+  };
+}
+
 function jaroDistance(s1, s2) {
   if (s1 === s2) return 1.0;
   const len1 = s1.length;
@@ -216,5 +269,18 @@ document.addEventListener('DOMContentLoaded', () => {
       .trim();
 
     resultsDiv.innerHTML = `<p style="font-size: 1.1rem; line-height: 1.6;">${translatedSentence}</p>`;
+
+    const pieScore = scoreParagraphPieCognates(rawText, threshold);
+
+const scoreSummaryHtml = `
+  <div style="margin-bottom: 0.75rem; padding: 0.6rem 0.8rem; border-left: 3px solid #4a6cf7; background: #f8f9ff;">
+    <strong>PIE Cognate Score: ${pieScore.compositeScorePercent}%</strong>
+    <span> (${pieScore.matchedCount}/${pieScore.evaluatedCount} content words matched at ${pieScore.coveragePercent}% coverage, avg similarity ${pieScore.avgSimilarityPercent}%)</span>
+  </div>
+`;
+
+resultsDiv.innerHTML =
+  scoreSummaryHtml +
+  `<p style="font-size: 1.1rem; line-height: 1.6;">${translatedSentence}</p>`;
   });
 });
