@@ -267,9 +267,7 @@ document.addEventListener('DOMContentLoaded', () => {
       .join('')
       .replace(/\s+/g, ' ')
       .trim();
-
-    resultsDiv.innerHTML = `<p style="font-size: 1.1rem; line-height: 1.6;">${translatedSentence}</p>`;
-
+    
     const pieScore = scoreParagraphPieCognates(rawText, threshold);
 
 const scoreSummaryHtml = `
