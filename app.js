@@ -279,6 +279,5 @@ const scoreSummaryHtml = `
 
 resultsDiv.innerHTML =
   scoreSummaryHtml +
-  `<p style="font-size: 1.1rem; line-height: 1.6;">${translatedSentence}</p>`;
   });
 });
