@@ -132,7 +132,7 @@ function getStem(word) {
  */
 async function fetchBatchModNumbers(count = 10) {
   try {
-    const response = await fetch(`https://selapian--2f58e6388fb311f1b0781607ee4eb77e.web.val.run/?length=${count}`);
+    const response = await fetch(`https://qrngproxy.vercel.app/api/proxy?length=${count}`);
     const data = await response.json();
     
     if (Array.isArray(data.numbers)) {
