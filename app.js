@@ -2,12 +2,7 @@
  * Set of articles, prepositions, and stop words to strip from the final output
  */
 const STOP_WORDS = new Set([
-  'a', 'an', 'the', 'that', 'there', 'what', 'who', 'where', 'why', 'when', 'how', 'is', 'and', 'or', 'not', 'it',
-  'about', 'above', 'across', 'after', 'at', 'behind', 'below', 'beside',
-  'between', 'by', 'concerning', 'considering', 'despite', 'down', 'during',
-  'for', 'from', 'in', 'inside', 'into', 'like', 'near', 'of', 'off', 'on', 'onto',
-  'out', 'over', 'past', 'to', 'toward', 'towards', 'under',
-  'until', 'up', 'upon', 'with', 'without'
+  'a', 'an', 'the', 'that'
 ]);
 
 /**
@@ -185,15 +180,17 @@ function parseQrnHex(qrnHex, chunkBytes = 1) {
 }
 
 /**
- * Query val.town proxy with a length parameter to fetch a batch of QRNG numbers at once
+ * Query /api/proxy with a length parameter to fetch a batch of QRNG numbers at once
  */
 async function fetchBatchModNumbers(count = 10, chunkBytes = 1) {
   const byteLength = Math.max(1, count * chunkBytes);
 
   try {
-    const response = await fetch(
-      `https://selapian--2f58e6388fb311f1b0781607ee4eb77e.web.val.run/?length=${byteLength}`
-    );
+    const response = await fetch(`/api/proxy?length=${byteLength}`);
+    if (!response.ok) {
+      throw new Error(`Proxy request failed with status ${response.status}`);
+    }
+
     const data = await response.json();
 
     if (typeof data.qrn === 'string') {
@@ -225,5 +222,128 @@ function findAllMatches(word, stem, dictionary, threshold) {
   const matches = [];
 
   for (let i = 0; i < keys.length; i++) {
-    const key = keys
-    
+    const key = keys[i];
+    let score = jaroWinkler(word, key);
+
+    if (score < threshold && word.length > 4) {
+      const stemScore = jaroWinkler(stem, key);
+      score = Math.max(score, stemScore);
+    }
+
+    if (score >= threshold) {
+      matches.push(dictionary[key]);
+    }
+  }
+
+  return matches;
+}
+
+/**
+ * Quantum selection algorithm using an existing batch array: arr[QRNG % arr.length]
+ */
+function quantumSelectFromBatch(arr, qrngValue) {
+  if (!arr || arr.length === 0) return null;
+  const index = Math.abs(qrngValue) % arr.length;
+  return arr[index];
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  const scanBtn = document.getElementById('scanBtn');
+  const inputText = document.getElementById('inputText');
+  const thresholdInput = document.getElementById('threshold');
+  const resultsDiv = document.getElementById('results');
+
+  scanBtn.addEventListener('click', async () => {
+    const rawText = inputText.value;
+    const threshold = parseFloat(thresholdInput.value) || 0.8;
+
+    const dbModeRadio = document.querySelector('input[name="dbMode"]:checked');
+    const selectedDbMode = dbModeRadio ? dbModeRadio.value : 'both';
+
+    if (!rawText.trim()) {
+      resultsDiv.innerHTML = '<em>Please enter text above.</em>';
+      return;
+    }
+
+    const hasPIE = typeof PIE_DICTIONARY !== 'undefined';
+    const hasLatin = typeof LATIN_DICTIONARY !== 'undefined';
+
+    if (selectedDbMode === 'pie' && !hasPIE) {
+      resultsDiv.innerHTML = '<strong style="color:red;">Error: PIE_DICTIONARY is not loaded.</strong>';
+      return;
+    }
+    if (selectedDbMode === 'latin' && !hasLatin) {
+      resultsDiv.innerHTML = '<strong style="color:red;">Error: LATIN_DICTIONARY is not loaded.</strong>';
+      return;
+    }
+    if (selectedDbMode === 'both' && !hasPIE && !hasLatin) {
+      resultsDiv.innerHTML = '<strong style="color:red;">Error: Neither PIE_DICTIONARY nor LATIN_DICTIONARY is loaded.</strong>';
+      return;
+    }
+
+    const tokens = rawText.split(/(\s+|[^\w\s]+)/);
+
+    // Filter down to content words needing quantum selection to determine batch size
+    const wordTokens = tokens.filter(
+      (t) => t && !/^\s+$/.test(t) && !/^[^\w\s]+$/.test(t) && !STOP_WORDS.has(t.toLowerCase())
+    );
+
+    // Fetch QRNG batch once per scan via /api/proxy?length=...
+    const qrngBatch = await fetchBatchModNumbers(Math.max(wordTokens.length, 1));
+    let qrngIndex = 0;
+
+    const translatedTokens = tokens.map((token) => {
+      if (!token || /^\s+$/.test(token) || /^[^\w\s]+$/.test(token)) {
+        return token;
+      }
+
+      const cleanWord = token.toLowerCase();
+
+      if (STOP_WORDS.has(cleanWord)) {
+        return '';
+      }
+
+      const stem = getStem(cleanWord);
+      let candidateMatches = [];
+
+      if (selectedDbMode === 'pie') {
+        candidateMatches = findAllMatches(cleanWord, stem, PIE_DICTIONARY, threshold);
+      } else if (selectedDbMode === 'latin') {
+        candidateMatches = findAllMatches(cleanWord, stem, LATIN_DICTIONARY, threshold);
+      } else if (selectedDbMode === 'both') {
+        const pieMatches = hasPIE ? findAllMatches(cleanWord, stem, PIE_DICTIONARY, threshold) : [];
+        const latinMatches = hasLatin ? findAllMatches(cleanWord, stem, LATIN_DICTIONARY, threshold) : [];
+        candidateMatches = pieMatches.concat(latinMatches);
+      }
+
+      if (candidateMatches.length > 0) {
+        const qrngValue = qrngBatch[qrngIndex++] || Math.floor(Math.random() * 10000);
+        const selectedTranslation = quantumSelectFromBatch(candidateMatches, qrngValue);
+        if (selectedTranslation) {
+          return selectedTranslation;
+        }
+      }
+
+      return token;
+    });
+
+    const translatedSentence = translatedTokens
+      .join('')
+      .replace(/\s+/g, ' ')
+      .trim();
+
+    const pieOnlyScore = scorePieOnlyOneToTen(rawText, threshold);
+
+    const pieScoreHtml = `
+      <div style="margin-bottom: 0.75rem; padding: 0.6rem 0.8rem; border-left: 3px solid #0066cc; background: #f4f8ff;">
+        <strong>PIE Score: ${pieOnlyScore.score.toFixed(1)} / 10</strong>
+        <span> (${pieOnlyScore.matched}/${pieOnlyScore.total} content words matched · coverage ${pieOnlyScore.coverage10.toFixed(1)}/10 · strength ${pieOnlyScore.strength10.toFixed(1)}/10)</span>
+      </div>
+    `;
+
+    resultsDiv.innerHTML =
+      pieScoreHtml +
+      `<p style="font-size: 1.1rem; line-height: 1.6;">${translatedSentence}</p>`;
+  });
+});
+      
