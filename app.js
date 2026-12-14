@@ -11,96 +11,6 @@ const STOP_WORDS = new Set([
 ]);
 
 /**
- * Computes a PIE-only cognate match score on a 1.0 - 10.0 decimal scale
- * (returns 0.0 when no content words are evaluated or matched).
- * Strictly uses PIE_DICTIONARY and ignores LATIN_DICTIONARY / 'both' mode.
- */
-function scorePieOnlyOneToTen(rawText, threshold = 0.8) {
-  if (!rawText || typeof PIE_DICTIONARY === 'undefined') {
-    return {
-      score: 0.0,
-      coverage10: 0.0,
-      strength10: 0.0,
-      matched: 0,
-      total: 0
-    };
-  }
-
-  const pieKeys = Object.keys(PIE_DICTIONARY);
-  if (pieKeys.length === 0) {
-    return {
-      score: 0.0,
-      coverage10: 0.0,
-      strength10: 0.0,
-      matched: 0,
-      total: 0
-    };
-  }
-
-  const contentWords = (rawText.match(/[a-zA-Z0-9']+/g) || [])
-    .map((w) => w.toLowerCase())
-    .filter((w) => !STOP_WORDS.has(w) && /[a-zA-Z]/.test(w));
-
-  if (contentWords.length === 0) {
-    return {
-      score: 0.0,
-      coverage10: 0.0,
-      strength10: 0.0,
-      matched: 0,
-      total: 0
-    };
-  }
-
-  let matched = 0;
-  let similaritySum = 0;
-
-  for (const word of contentWords) {
-    const stem = getStem(word);
-    let bestPieSim = 0;
-
-    for (let i = 0; i < pieKeys.length; i++) {
-      const key = pieKeys[i];
-      let sim = jaroWinkler(word, key);
-
-      if (sim < threshold && word.length > 4) {
-        sim = Math.max(sim, jaroWinkler(stem, key));
-      }
-
-      if (sim > bestPieSim) {
-        bestPieSim = sim;
-      }
-    }
-
-    if (bestPieSim >= threshold) {
-      matched++;
-      similaritySum += bestPieSim;
-    }
-  }
-
-  if (matched === 0) {
-    return {
-      score: 0.0,
-      coverage10: 0.0,
-      strength10: 0.0,
-      matched: 0,
-      total: contentWords.length
-    };
-  }
-
-  const coverage10 = (matched / contentWords.length) * 10;
-  const strength10 = (similaritySum / matched) * 10;
-  const composite10 = Math.min(10, Math.max(1, coverage10 * 0.7 + strength10 * 0.3));
-
-  return {
-    score: Number(composite10.toFixed(1)),
-    coverage10: Number(coverage10.toFixed(1)),
-    strength10: Number(strength10.toFixed(1)),
-    matched,
-    total: contentWords.length
-  };
-}
-
-/**
  * Computes the average similarity score across matched words.
  * Uses `spreadExponent` (e.g., 2) to spread out clustered high Jaro-Winkler values.
  */
@@ -278,7 +188,7 @@ function findAllMatchesWithScores(word, stem, dictionary, threshold) {
 }
 
 /**
- * Feature 1 & 2: Similarity-weighted quantum selection with temporal momentum:
+ * Similarity-weighted quantum selection with temporal momentum:
  * Builds a weighted pool (weight = score^2) and indexes via |QRNG + prevEntropy| % pool.length
  */
 function quantumSelectWeighted(candidates, qrngValue, prevEntropy = 0) {
@@ -337,7 +247,6 @@ document.addEventListener('DOMContentLoaded', () => {
       (t) => t && !/^\s+$/.test(t) && !/^[^\w\s]+$/.test(t) && !STOP_WORDS.has(t.toLowerCase())
     );
 
-    // Fetch QRNG batch once per scan via /api/proxy?length=...
     const qrngBatch = await fetchBatchModNumbers(Math.max(wordTokens.length, 1));
     let qrngIndex = 0;
     let prevEntropy = 0;
@@ -391,13 +300,8 @@ document.addEventListener('DOMContentLoaded', () => {
       .replace(/\s+/g, ' ')
       .trim();
 
-    // Feature A: PIE-only 1.0 - 10.0 score
-    const pieOnlyScore = scorePieOnlyOneToTen(rawText, threshold);
-
-    // Feature B: Average similarity score across matched words
     const matchedAvg = computeMatchedWordsAverage(matchedWordLog, 2);
 
-    // Feature 3: Breakdown chips + Copy Output button
     const breakdownItemsHtml = matchedWordLog
       .map(
         (m) =>
@@ -410,13 +314,10 @@ document.addEventListener('DOMContentLoaded', () => {
       <div style="margin-bottom: 0.75rem; padding: 0.65rem 0.85rem; border-left: 3px solid #0066cc; background: #f4f8ff;">
         <div style="display:flex; justify-content:space-between; align-items:center; gap:0.5rem; flex-wrap:wrap;">
           <div>
-            <strong>PIE Score: ${pieOnlyScore.score.toFixed(1)} / 10</strong>
-            <span> · Matched Avg: <strong>${matchedAvg.rawAverage.toFixed(3)}</strong> (spread: <strong>${matchedAvg.spreadAverage.toFixed(3)}</strong> across ${matchedAvg.matchedCount} matched words)</span>
+            <strong>PIE Score: ${matchedAvg.rawAverage.toFixed(3)}</strong>
+            <span> (spread avg: <strong>${matchedAvg.spreadAverage.toFixed(3)}</strong> across ${matchedAvg.matchedCount} matched words)</span>
           </div>
           <button id="copyOutputBtn" type="button" style="padding:0.3rem 0.65rem; font-size:0.85rem;">Copy Output</button>
-        </div>
-        <div style="margin-top:0.35rem; font-size:0.88rem; color:#444;">
-          PIE Coverage: ${pieOnlyScore.coverage10.toFixed(1)}/10 · PIE Strength: ${pieOnlyScore.strength10.toFixed(1)}/10 (${pieOnlyScore.matched}/${pieOnlyScore.total} content words)
         </div>
       </div>
     `;
@@ -447,4 +348,3 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   });
 });
-      
