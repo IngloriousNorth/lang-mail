@@ -326,7 +326,7 @@ document.addEventListener('DOMContentLoaded', () => {
         : '';
 
     resultsDiv.innerHTML =
-      summaryHtml +
+      (selectedDbMode === 'pie' ? summaryHtml : '') +
       `<p id="translatedOutputText" style="font-size: 1.1rem; line-height: 1.6;">${translatedSentence}</p>` +
       breakdownHtml;
 
