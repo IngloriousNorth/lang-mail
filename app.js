@@ -2,12 +2,7 @@
  * Set of articles, prepositions, and stop words to strip from the final output
  */
 const STOP_WORDS = new Set([
-  'a', 'an', 'the', 'that', 'there', 'what', 'who', 'where', 'why', 'when', 'how', 'is', 'and', 'or', 'not', 'it',
-  'about', 'above', 'across', 'after', 'at', 'behind', 'below', 'beside',
-  'between', 'by', 'concerning', 'considering', 'despite', 'down', 'during',
-  'for', 'from', 'in', 'inside', 'into', 'like', 'near', 'of', 'off', 'on', 'onto',
-  'out', 'over', 'past', 'to', 'toward', 'towards', 'under',
-  'until', 'up', 'upon', 'with', 'without'
+  'a', 'an', 'the', 'that'
 ]);
 
 /**
