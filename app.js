@@ -2,64 +2,101 @@
  * Set of articles, prepositions, and stop words to strip from the final output
  */
 const STOP_WORDS = new Set([
-  'a', 'an', 'the', 'that', 'there', 'what', 'who', 'where', 'why', 'when', 'how', 'is','and','or','not', 'it',
-  'about', 'above', 'across', 'after', 'at', 'behind', 'below', 'beside', 
-  'between', 'by', 'concerning', 'considering', 'despite', 'down', 'during', 
-  'for', 'from', 'in', 'inside', 'into', 'like', 'near', 'of', 'off', 'on', 'onto', 
-  'out', 'over', 'past', 'to', 'toward', 'towards', 'under', 
+  'a', 'an', 'the', 'that', 'there', 'what', 'who', 'where', 'why', 'when', 'how', 'is', 'and', 'or', 'not', 'it',
+  'about', 'above', 'across', 'after', 'at', 'behind', 'below', 'beside',
+  'between', 'by', 'concerning', 'considering', 'despite', 'down', 'during',
+  'for', 'from', 'in', 'inside', 'into', 'like', 'near', 'of', 'off', 'on', 'onto',
+  'out', 'over', 'past', 'to', 'toward', 'towards', 'under',
   'until', 'up', 'upon', 'with', 'without'
 ]);
 
-function scoreParagraphPieOneToTen(rawText, threshold = 0.8) {
+/**
+ * Computes a PIE-only cognate match score on a 1.0 - 10.0 decimal scale
+ * (returns 0.0 when no content words are evaluated or matched).
+ * Strictly uses PIE_DICTIONARY and ignores LATIN_DICTIONARY / 'both' mode.
+ */
+function scorePieOnlyOneToTen(rawText, threshold = 0.8) {
   if (!rawText || typeof PIE_DICTIONARY === 'undefined') {
-    return { score: 0.0, coverage10: 0.0, strength10: 0.0, matched: 0, total: 0 };
+    return {
+      score: 0.0,
+      coverage10: 0.0,
+      strength10: 0.0,
+      matched: 0,
+      total: 0
+    };
   }
 
-  const keys = Object.keys(PIE_DICTIONARY);
-  const words = (rawText.match(/[a-zA-Z0-9']+/g) || [])
+  const pieKeys = Object.keys(PIE_DICTIONARY);
+  if (pieKeys.length === 0) {
+    return {
+      score: 0.0,
+      coverage10: 0.0,
+      strength10: 0.0,
+      matched: 0,
+      total: 0
+    };
+  }
+
+  const contentWords = (rawText.match(/[a-zA-Z0-9']+/g) || [])
     .map((w) => w.toLowerCase())
     .filter((w) => !STOP_WORDS.has(w) && /[a-zA-Z]/.test(w));
 
-  if (words.length === 0) {
-    return { score: 0.0, coverage10: 0.0, strength10: 0.0, matched: 0, total: 0 };
+  if (contentWords.length === 0) {
+    return {
+      score: 0.0,
+      coverage10: 0.0,
+      strength10: 0.0,
+      matched: 0,
+      total: 0
+    };
   }
 
   let matched = 0;
-  let scoreSum = 0;
+  let similaritySum = 0;
 
-  for (const word of words) {
+  for (const word of contentWords) {
     const stem = getStem(word);
-    let best = 0;
+    let bestPieSim = 0;
 
-    for (const key of keys) {
+    for (let i = 0; i < pieKeys.length; i++) {
+      const key = pieKeys[i];
       let sim = jaroWinkler(word, key);
+
       if (sim < threshold && word.length > 4) {
         sim = Math.max(sim, jaroWinkler(stem, key));
       }
-      if (sim > best) best = sim;
+
+      if (sim > bestPieSim) {
+        bestPieSim = sim;
+      }
     }
 
-    if (best >= threshold) {
+    if (bestPieSim >= threshold) {
       matched++;
-      scoreSum += best;
+      similaritySum += bestPieSim;
     }
   }
 
   if (matched === 0) {
-    return { score: 0.0, coverage10: 0.0, strength10: 0.0, matched: 0, total: words.length };
+    return {
+      score: 0.0,
+      coverage10: 0.0,
+      strength10: 0.0,
+      matched: 0,
+      total: contentWords.length
+    };
   }
 
-  const coverage10 = (matched / words.length) * 10;
-  const strength10 = (scoreSum / matched) * 10;
-  const rawComposite = coverage10 * 0.7 + strength10 * 0.3;
-  const clampedScore = Math.min(10, Math.max(1, rawComposite));
+  const coverage10 = (matched / contentWords.length) * 10;
+  const strength10 = (similaritySum / matched) * 10;
+  const composite10 = Math.min(10, Math.max(1, coverage10 * 0.7 + strength10 * 0.3));
 
   return {
-    score: Number(clampedScore.toFixed(1)),
+    score: Number(composite10.toFixed(1)),
     coverage10: Number(coverage10.toFixed(1)),
     strength10: Number(strength10.toFixed(1)),
     matched,
-    total: words.length
+    total: contentWords.length
   };
 }
 
@@ -128,52 +165,28 @@ function getStem(word) {
 }
 
 /**
+ * Converts a hex string (e.g., "eae187...") into an array of numbers.
+ */
+function parseQrnHex(qrnHex, chunkBytes = 1) {
+  if (typeof qrnHex !== 'string' || qrnHex.length === 0) return [];
+
+  const charsPerChunk = chunkBytes * 2;
+  const values = [];
+
+  for (let i = 0; i + charsPerChunk <= qrnHex.length; i += charsPerChunk) {
+    const slice = qrnHex.slice(i, i + charsPerChunk);
+    const num = parseInt(slice, 16);
+    if (!Number.isNaN(num)) {
+      values.push(num);
+    }
+  }
+
+  return values;
+}
+
+/**
  * Query val.town proxy with a length parameter to fetch a batch of QRNG numbers at once
  */
-/**
- * Converts a hex string (e.g., "eae187...") into an array of numbers.
- * Defaults to 1 byte (2 hex chars = 0..255) per number, or use chunkBytes = 2 (0..65535)
- * / chunkBytes = 4 (0..4294967295) for wider integer ranges.
- */
-function parseQrnHex(qrnHex, chunkBytes = 1) {
-  if (typeof qrnHex !== 'string' || qrnHex.length === 0) return [];
-
-  const charsPerChunk = chunkBytes * 2;
-  const values = [];
-
-  for (let i = 0; i + charsPerChunk <= qrnHex.length; i += charsPerChunk) {
-    const slice = qrnHex.slice(i, i + charsPerChunk);
-    const num = parseInt(slice, 16);
-    if (!Number.isNaN(num)) {
-      values.push(num);
-    }
-  }
-
-  return values;
-}
-
-/**
- * Converts a hex string (e.g., "eae187...") into an array of numbers.
- * Defaults to 1 byte (2 hex chars = 0..255) per number, or use chunkBytes = 2 (0..65535)
- * / chunkBytes = 4 (0..4294967295) for wider integer ranges.
- */
-function parseQrnHex(qrnHex, chunkBytes = 1) {
-  if (typeof qrnHex !== 'string' || qrnHex.length === 0) return [];
-
-  const charsPerChunk = chunkBytes * 2;
-  const values = [];
-
-  for (let i = 0; i + charsPerChunk <= qrnHex.length; i += charsPerChunk) {
-    const slice = qrnHex.slice(i, i + charsPerChunk);
-    const num = parseInt(slice, 16);
-    if (!Number.isNaN(num)) {
-      values.push(num);
-    }
-  }
-
-  return values;
-}
-
 async function fetchBatchModNumbers(count = 10, chunkBytes = 1) {
   const byteLength = Math.max(1, count * chunkBytes);
 
@@ -209,130 +222,8 @@ function findAllMatches(word, stem, dictionary, threshold) {
   if (!dictionary) return [];
 
   const keys = Object.keys(dictionary);
-  let matches = [];
+  const matches = [];
 
   for (let i = 0; i < keys.length; i++) {
-    const key = keys[i];
-    let score = jaroWinkler(word, key);
-
-    if (score < threshold && word.length > 4) {
-      const stemScore = jaroWinkler(stem, key);
-      score = Math.max(score, stemScore);
-    }
-
-    if (score >= threshold) {
-      matches.push(dictionary[key]);
-    }
-  }
-
-  return matches;
-}
-
-/**
- * Quantum selection algorithm using an existing batch array: arr[QRNG % arr.length]
- */
-function quantumSelectFromBatch(arr, qrngValue) {
-  if (!arr || arr.length === 0) return null;
-  const index = Math.abs(qrngValue) % arr.length;
-  return arr[index];
-}
-
-document.addEventListener('DOMContentLoaded', () => {
-  const scanBtn = document.getElementById('scanBtn');
-  const inputText = document.getElementById('inputText');
-  const thresholdInput = document.getElementById('threshold');
-  const resultsDiv = document.getElementById('results');
-
-  scanBtn.addEventListener('click', async () => {
-    const rawText = inputText.value;
-    const threshold = parseFloat(thresholdInput.value) || 0.8;
+    const key = keys
     
-    const dbModeRadio = document.querySelector('input[name="dbMode"]:checked');
-    const selectedDbMode = dbModeRadio ? dbModeRadio.value : 'both';
-
-    if (!rawText.trim()) {
-      resultsDiv.innerHTML = '<em>Please enter text above.</em>';
-      return;
-    }
-
-    const hasPIE = typeof PIE_DICTIONARY !== 'undefined';
-    const hasLatin = typeof LATIN_DICTIONARY !== 'undefined';
-
-    if (selectedDbMode === 'pie' && !hasPIE) {
-      resultsDiv.innerHTML = '<strong style="color:red;">Error: PIE_DICTIONARY is not loaded.</strong>';
-      return;
-    }
-    if (selectedDbMode === 'latin' && !hasLatin) {
-      resultsDiv.innerHTML = '<strong style="color:red;">Error: LATIN_DICTIONARY is not loaded.</strong>';
-      return;
-    }
-    if (selectedDbMode === 'both' && !hasPIE && !hasLatin) {
-      resultsDiv.innerHTML = '<strong style="color:red;">Error: Neither PIE_DICTIONARY nor LATIN_DICTIONARY is loaded.</strong>';
-      return;
-    }
-
-    const tokens = rawText.split(/(\s+|[^\w\s]+)/);
-
-    // Filter down to the words that actually need quantum selection to know how large a batch to fetch
-    const wordTokens = tokens.filter(t => t && !/^\s+$/.test(t) && !/^[^\w\s]+$/.test(t) && !STOP_WORDS.has(t.toLowerCase()));
-
-    // 1. CALL THE API EXACTLY ONCE FOR THE ENTIRE BATCH
-    const qrngBatch = await fetchBatchModNumbers(Math.max(wordTokens.length, 1));
-    let qrngIndex = 0;
-
-    // 2. Process tokens using the single pre-fetched batch
-    const translatedTokens = tokens.map((token) => {
-      if (!token || /^\s+$/.test(token) || /^[^\w\s]+$/.test(token)) {
-        return token;
-      }
-
-      const cleanWord = token.toLowerCase();
-
-      if (STOP_WORDS.has(cleanWord)) {
-        return '';
-      }
-
-      const stem = getStem(cleanWord);
-      let candidateMatches = [];
-
-      if (selectedDbMode === 'pie') {
-        candidateMatches = findAllMatches(cleanWord, stem, PIE_DICTIONARY, threshold);
-      } else if (selectedDbMode === 'latin') {
-        candidateMatches = findAllMatches(cleanWord, stem, LATIN_DICTIONARY, threshold);
-      } else if (selectedDbMode === 'both') {
-        const pieMatches = hasPIE ? findAllMatches(cleanWord, stem, PIE_DICTIONARY, threshold) : [];
-        const latinMatches = hasLatin ? findAllMatches(cleanWord, stem, LATIN_DICTIONARY, threshold) : [];
-        candidateMatches = pieMatches.concat(latinMatches);
-      }
-
-      // If we found matching candidates, apply your quantum selection using the next number from our single batch
-      if (candidateMatches.length > 0) {
-        const qrngValue = qrngBatch[qrngIndex++] || Math.floor(Math.random() * 10000);
-        const selectedTranslation = quantumSelectFromBatch(candidateMatches, qrngValue);
-        if (selectedTranslation) {
-          return selectedTranslation;
-        }
-      }
-
-      return token;
-    });
-
-    const translatedSentence = translatedTokens
-      .join('')
-      .replace(/\s+/g, ' ')
-      .trim();
-    
-    const pieScore = scoreParagraphPieCognates(rawText, threshold);
-
-const scoreSummaryHtml = `
-  <div style="margin-bottom: 0.75rem; padding: 0.6rem 0.8rem; border-left: 3px solid #4a6cf7; background: #f8f9ff;">
-    <strong>PIE Cognate Score: ${pieScore.compositeScorePercent}%</strong>
-    <span> (${pieScore.matchedCount}/${pieScore.evaluatedCount} content words matched at ${pieScore.coveragePercent}% coverage, avg similarity ${pieScore.avgSimilarityPercent}%)</span>
-  </div>
-`;
-
-resultsDiv.innerHTML =
-  scoreSummaryHtml +
-  `<p style="font-size: 1.1rem; line-height: 1.6;">${translatedSentence}</p>`;
-  });
-});
