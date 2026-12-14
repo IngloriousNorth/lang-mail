@@ -305,17 +305,20 @@ document.addEventListener('DOMContentLoaded', () => {
       )
       .join('');
 
-    const summaryHtml = `
-      <div style="margin-bottom: 0.75rem; padding: 0.65rem 0.85rem; border-left: 3px solid #0066cc; background: #f4f8ff;">
-        <div style="display:flex; justify-content:space-between; align-items:center; gap:0.5rem; flex-wrap:wrap;">
-          <div>
-            <strong>PIE Score: ${matchedAvg.spreadAverage.toFixed(3)}</strong>
-            <span> (across ${matchedAvg.matchedCount} matched words · raw avg: ${matchedAvg.rawAverage.toFixed(3)})</span>
-          </div>
-          <button id="copyOutputBtn" type="button" style="padding:0.3rem 0.65rem; font-size:0.85rem;">Copy Output</button>
-        </div>
+    const formattedSpreadPieScore = matchedAvg.spreadAverage.toFixed(3).replace(/^0/, '');
+
+  const summaryHtml = `
+  <div style="margin-bottom: 0.75rem; padding: 0.65rem 0.85rem; border-left: 3px solid #0066cc; background: #f4f8ff;">
+    <div style="display:flex; justify-content:space-between; align-items:center; gap:0.5rem; flex-wrap:wrap;">
+      <div>
+        <strong>PIE Score: ${formattedSpreadPieScore}</strong>
+        <span> (across ${matchedAvg.matchedCount} matched words · raw avg: ${matchedAvg.rawAverage.toFixed(3)})</span>
       </div>
-    `;
+      <button id="copyOutputBtn" type="button" style="padding:0.3rem 0.65rem; font-size:0.85rem;">Copy Output</button>
+    </div>
+  </div>
+  `;
+
 
     const breakdownHtml =
       matchedWordLog.length > 0
