@@ -2,7 +2,12 @@
  * Set of articles, prepositions, and stop words to strip from the final output
  */
 const STOP_WORDS = new Set([
-  'a', 'an', 'the', 'that'
+  'a', 'an', 'the', 'that', 'there', 'what', 'who', 'where', 'why', 'when', 'how', 'is', 'and', 'or', 'not', 'it',
+  'about', 'above', 'across', 'after', 'at', 'behind', 'below', 'beside',
+  'between', 'by', 'concerning', 'considering', 'despite', 'down', 'during',
+  'for', 'from', 'in', 'inside', 'into', 'like', 'near', 'of', 'off', 'on', 'onto',
+  'out', 'over', 'past', 'to', 'toward', 'towards', 'under',
+  'until', 'up', 'upon', 'with', 'without'
 ]);
 
 /**
@@ -92,6 +97,36 @@ function scorePieOnlyOneToTen(rawText, threshold = 0.8) {
     strength10: Number(strength10.toFixed(1)),
     matched,
     total: contentWords.length
+  };
+}
+
+/**
+ * Computes the average similarity score across matched words.
+ * Uses `spreadExponent` (e.g., 2) to spread out clustered high Jaro-Winkler values.
+ */
+function computeMatchedWordsAverage(matchRecords, spreadExponent = 2) {
+  if (!Array.isArray(matchRecords) || matchRecords.length === 0) {
+    return {
+      rawAverage: 0,
+      spreadAverage: 0,
+      matchedCount: 0
+    };
+  }
+
+  let rawSum = 0;
+  let spreadSum = 0;
+
+  for (const rec of matchRecords) {
+    const s = rec.score;
+    rawSum += s;
+    spreadSum += Math.pow(s, spreadExponent);
+  }
+
+  const count = matchRecords.length;
+  return {
+    rawAverage: Number((rawSum / count).toFixed(3)),
+    spreadAverage: Number((spreadSum / count).toFixed(3)),
+    matchedCount: count
   };
 }
 
@@ -213,9 +248,9 @@ async function fetchBatchModNumbers(count = 10, chunkBytes = 1) {
 }
 
 /**
- * Returns an array of matching translation values whose score meets or exceeds the threshold
+ * Returns matching entries with their key, value, and similarity score >= threshold
  */
-function findAllMatches(word, stem, dictionary, threshold) {
+function findAllMatchesWithScores(word, stem, dictionary, threshold) {
   if (!dictionary) return [];
 
   const keys = Object.keys(dictionary);
@@ -231,7 +266,11 @@ function findAllMatches(word, stem, dictionary, threshold) {
     }
 
     if (score >= threshold) {
-      matches.push(dictionary[key]);
+      matches.push({
+        key,
+        value: dictionary[key],
+        score
+      });
     }
   }
 
@@ -239,12 +278,23 @@ function findAllMatches(word, stem, dictionary, threshold) {
 }
 
 /**
- * Quantum selection algorithm using an existing batch array: arr[QRNG % arr.length]
+ * Feature 1 & 2: Similarity-weighted quantum selection with temporal momentum:
+ * Builds a weighted pool (weight = score^2) and indexes via |QRNG + prevEntropy| % pool.length
  */
-function quantumSelectFromBatch(arr, qrngValue) {
-  if (!arr || arr.length === 0) return null;
-  const index = Math.abs(qrngValue) % arr.length;
-  return arr[index];
+function quantumSelectWeighted(candidates, qrngValue, prevEntropy = 0) {
+  if (!candidates || candidates.length === 0) return null;
+
+  const weightedPool = [];
+  for (const item of candidates) {
+    const tickets = Math.max(1, Math.round(Math.pow(item.score, 2) * 10));
+    for (let t = 0; t < tickets; t++) {
+      weightedPool.push(item);
+    }
+  }
+
+  const combinedEntropy = Math.abs((qrngValue || 0) + (prevEntropy || 0));
+  const index = combinedEntropy % weightedPool.length;
+  return weightedPool[index];
 }
 
 document.addEventListener('DOMContentLoaded', () => {
@@ -283,7 +333,6 @@ document.addEventListener('DOMContentLoaded', () => {
 
     const tokens = rawText.split(/(\s+|[^\w\s]+)/);
 
-    // Filter down to content words needing quantum selection to determine batch size
     const wordTokens = tokens.filter(
       (t) => t && !/^\s+$/.test(t) && !/^[^\w\s]+$/.test(t) && !STOP_WORDS.has(t.toLowerCase())
     );
@@ -291,6 +340,8 @@ document.addEventListener('DOMContentLoaded', () => {
     // Fetch QRNG batch once per scan via /api/proxy?length=...
     const qrngBatch = await fetchBatchModNumbers(Math.max(wordTokens.length, 1));
     let qrngIndex = 0;
+    let prevEntropy = 0;
+    const matchedWordLog = [];
 
     const translatedTokens = tokens.map((token) => {
       if (!token || /^\s+$/.test(token) || /^[^\w\s]+$/.test(token)) {
@@ -307,20 +358,28 @@ document.addEventListener('DOMContentLoaded', () => {
       let candidateMatches = [];
 
       if (selectedDbMode === 'pie') {
-        candidateMatches = findAllMatches(cleanWord, stem, PIE_DICTIONARY, threshold);
+        candidateMatches = findAllMatchesWithScores(cleanWord, stem, PIE_DICTIONARY, threshold);
       } else if (selectedDbMode === 'latin') {
-        candidateMatches = findAllMatches(cleanWord, stem, LATIN_DICTIONARY, threshold);
+        candidateMatches = findAllMatchesWithScores(cleanWord, stem, LATIN_DICTIONARY, threshold);
       } else if (selectedDbMode === 'both') {
-        const pieMatches = hasPIE ? findAllMatches(cleanWord, stem, PIE_DICTIONARY, threshold) : [];
-        const latinMatches = hasLatin ? findAllMatches(cleanWord, stem, LATIN_DICTIONARY, threshold) : [];
+        const pieMatches = hasPIE ? findAllMatchesWithScores(cleanWord, stem, PIE_DICTIONARY, threshold) : [];
+        const latinMatches = hasLatin ? findAllMatchesWithScores(cleanWord, stem, LATIN_DICTIONARY, threshold) : [];
         candidateMatches = pieMatches.concat(latinMatches);
       }
 
       if (candidateMatches.length > 0) {
         const qrngValue = qrngBatch[qrngIndex++] || Math.floor(Math.random() * 10000);
-        const selectedTranslation = quantumSelectFromBatch(candidateMatches, qrngValue);
-        if (selectedTranslation) {
-          return selectedTranslation;
+        const chosen = quantumSelectWeighted(candidateMatches, qrngValue, prevEntropy);
+        prevEntropy = qrngValue;
+
+        if (chosen && chosen.value) {
+          matchedWordLog.push({
+            word: cleanWord,
+            key: chosen.key,
+            score: chosen.score,
+            output: chosen.value
+          });
+          return chosen.value;
         }
       }
 
@@ -332,18 +391,60 @@ document.addEventListener('DOMContentLoaded', () => {
       .replace(/\s+/g, ' ')
       .trim();
 
+    // Feature A: PIE-only 1.0 - 10.0 score
     const pieOnlyScore = scorePieOnlyOneToTen(rawText, threshold);
 
-    const pieScoreHtml = `
-      <div style="margin-bottom: 0.75rem; padding: 0.6rem 0.8rem; border-left: 3px solid #0066cc; background: #f4f8ff;">
-        <strong>PIE Score: ${pieOnlyScore.score.toFixed(1)} / 10</strong>
-        <span> (${pieOnlyScore.matched}/${pieOnlyScore.total} content words matched · coverage ${pieOnlyScore.coverage10.toFixed(1)}/10 · strength ${pieOnlyScore.strength10.toFixed(1)}/10)</span>
+    // Feature B: Average similarity score across matched words
+    const matchedAvg = computeMatchedWordsAverage(matchedWordLog, 2);
+
+    // Feature 3: Breakdown chips + Copy Output button
+    const breakdownItemsHtml = matchedWordLog
+      .map(
+        (m) =>
+          `<span style="display:inline-block; margin:0.15rem; padding:0.2rem 0.45rem; background:#eef2ff; border-radius:4px; font-size:0.85rem;">` +
+          `<strong>${m.word}</strong> → <em>${m.output}</em> (${m.key}, ${m.score.toFixed(3)})</span>`
+      )
+      .join('');
+
+    const summaryHtml = `
+      <div style="margin-bottom: 0.75rem; padding: 0.65rem 0.85rem; border-left: 3px solid #0066cc; background: #f4f8ff;">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:0.5rem; flex-wrap:wrap;">
+          <div>
+            <strong>PIE Score: ${pieOnlyScore.score.toFixed(1)} / 10</strong>
+            <span> · Matched Avg: <strong>${matchedAvg.rawAverage.toFixed(3)}</strong> (spread: <strong>${matchedAvg.spreadAverage.toFixed(3)}</strong> across ${matchedAvg.matchedCount} matched words)</span>
+          </div>
+          <button id="copyOutputBtn" type="button" style="padding:0.3rem 0.65rem; font-size:0.85rem;">Copy Output</button>
+        </div>
+        <div style="margin-top:0.35rem; font-size:0.88rem; color:#444;">
+          PIE Coverage: ${pieOnlyScore.coverage10.toFixed(1)}/10 · PIE Strength: ${pieOnlyScore.strength10.toFixed(1)}/10 (${pieOnlyScore.matched}/${pieOnlyScore.total} content words)
+        </div>
       </div>
     `;
 
+    const breakdownHtml =
+      matchedWordLog.length > 0
+        ? `<details style="margin-top:0.75rem;"><summary style="cursor:pointer; font-weight:600;">Matched Words (${matchedWordLog.length})</summary><div style="margin-top:0.4rem;">${breakdownItemsHtml}</div></details>`
+        : '';
+
     resultsDiv.innerHTML =
-      pieScoreHtml +
-      `<p style="font-size: 1.1rem; line-height: 1.6;">${translatedSentence}</p>`;
+      summaryHtml +
+      `<p id="translatedOutputText" style="font-size: 1.1rem; line-height: 1.6;">${translatedSentence}</p>` +
+      breakdownHtml;
+
+    const copyBtn = document.getElementById('copyOutputBtn');
+    if (copyBtn) {
+      copyBtn.addEventListener('click', async () => {
+        try {
+          await navigator.clipboard.writeText(translatedSentence);
+          copyBtn.textContent = 'Copied!';
+          setTimeout(() => {
+            copyBtn.textContent = 'Copy Output';
+          }, 1500);
+        } catch {
+          copyBtn.textContent = 'Copy failed';
+        }
+      });
+    }
   });
 });
       
