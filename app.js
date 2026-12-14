@@ -7,7 +7,7 @@ const STOP_WORDS = new Set([
 
 /**
  * Computes the average similarity score across matched words.
- * Uses `spreadExponent` (e.g., 2) to spread out clustered high Jaro-Winkler values.
+ * Uses `spreadExponent` (default 2) to spread out clustered high Jaro-Winkler values.
  */
 function computeMatchedWordsAverage(matchRecords, spreadExponent = 2) {
   if (!Array.isArray(matchRecords) || matchRecords.length === 0) {
@@ -309,8 +309,8 @@ document.addEventListener('DOMContentLoaded', () => {
       <div style="margin-bottom: 0.75rem; padding: 0.65rem 0.85rem; border-left: 3px solid #0066cc; background: #f4f8ff;">
         <div style="display:flex; justify-content:space-between; align-items:center; gap:0.5rem; flex-wrap:wrap;">
           <div>
-            <strong>PIE Score: ${matchedAvg.rawAverage.toFixed(3)}</strong>
-            <span> (spread avg: <strong>${matchedAvg.spreadAverage.toFixed(3)}</strong> across ${matchedAvg.matchedCount} matched words)</span>
+            <strong>PIE Score: ${matchedAvg.spreadAverage.toFixed(3)}</strong>
+            <span> (across ${matchedAvg.matchedCount} matched words · raw avg: ${matchedAvg.rawAverage.toFixed(3)})</span>
           </div>
           <button id="copyOutputBtn" type="button" style="padding:0.3rem 0.65rem; font-size:0.85rem;">Copy Output</button>
         </div>
